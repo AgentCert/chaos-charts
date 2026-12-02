@@ -48,7 +48,7 @@ to run it on a Kubernetes cluster:
 faults/kubernetes/<fault-name>/
 ├── fault.yaml                  # ChaosExperiment CRD (litmuschaos.io/v1alpha1)
 ├── engine.yaml                 # ChaosEngine binding the experiment to a target
-├── chartserviceversion.yaml    # Metadata (description, category, image, version)
+├── <fault-name>.chartserviceversion.yaml  # Metadata (description, category, image, version)
 └── ground_truth.yaml           # (optional) baseline / expected post-conditions
 ```
 
@@ -74,12 +74,14 @@ The upstream chart catalogue is preserved verbatim where possible; the differenc
    - `openaiModel`, `openaiApiKey`, `litellmUpstream`, `otelEndpoint` are surfaced as
      experiment env vars so agents installed by the workflow inherit them.
 
-3. **Sock Shop scenarios** under `experiments/`:
+3. **Scenario workflows** under `experiments/`:
    - `sock-shop/` — full resiliency test: `install-app → install-agent → load-test →
      pod-delete + cpu-hog + memory-hog + network-loss + disk-fill` in parallel.
    - `sock-shop-single/` — minimal: `pod-delete` only, 900 s duration.
    - `sock-shop-parallel/`, `sock-shop-sequential/` — same fault set, different
      scheduling strategy.
+   - `bookinfo-itbench/`, `otel-demo-itbench/`, and other ITBench workflows —
+     scenarios for the additional application and agent charts.
 
 4. **OTEL tracing** — workflow steps emit Langfuse-compatible spans for the certifier.
 
@@ -110,7 +112,13 @@ chaos-charts/
 │   ├── sock-shop/                    # full resiliency test
 │   ├── sock-shop-single/             # pod-delete only
 │   ├── sock-shop-parallel/           # parallel fault injection
-│   └── sock-shop-sequential/         # sequential fault injection
+│   ├── sock-shop-sequential/         # sequential fault injection
+│   ├── bookinfo-itbench/             # Bookinfo ITBench scenarios
+│   ├── otel-demo-itbench/            # OpenTelemetry Demo ITBench scenarios
+│   ├── otel-demo-itbench-starter/    # Starter variant
+│   ├── itbench-2scenario-5run/       # ITBench multi-run example
+│   ├── itbench-adapted-scenarios/    # Adapted ITBench workflow
+│   └── sre-agent-comprehensive-itbench-single/ # Single SRE agent scenario
 │
 ├── crds/                             # ChaosExperiment CRD definition
 │   └── chaosexperiment_crd.yaml
@@ -234,7 +242,7 @@ category's `displayName` (`Kubernetes`, `ITBench`). Selecting a fault stages its
 `fault.yaml` for inclusion in the next scenario.
 
 The chaoscenter side of this contract is documented in
-[`AgentCert/docs/EXPERIMENT_E2E_FLOW.md`](../AgentCert/docs/EXPERIMENT_E2E_FLOW.md) and
+[`AgentCert/docs/experiment-flow.md`](../AgentCert/docs/experiment-flow.md) and
 in the integration tests under
 `AgentCert/chaoscenter/graphql/server/pkg/chaos_hub/`.
 
@@ -242,23 +250,23 @@ in the integration tests under
 
 ## Installing faults directly (without ChaosCenter)
 
-The upstream `chaos-charts` install recipe still works (no release tags are cut on this
-fork yet — use `master`):
+From the `chaos-charts` directory, apply the aggregated fault definitions:
 
 ```bash
-# Clone and apply every aggregated category chart (kubernetes + itbench) in the
-# sock-shop namespace
-git clone https://github.com/AgentCert/chaos-charts.git
-find chaos-charts/faults -name experiments.yaml \
-  | xargs kubectl apply -n sock-shop -f -
+# Apply each category's generated experiments.yaml file.
+find faults -name experiments.yaml -exec kubectl apply -n sock-shop -f {} \;
 ```
 
 Install a single fault (e.g. `pod-delete`):
 
 ```bash
-kubectl apply -n sock-shop -f chaos-charts/faults/kubernetes/pod-delete/fault.yaml
-kubectl apply -n sock-shop -f chaos-charts/faults/kubernetes/pod-delete/engine.yaml
+kubectl apply -n sock-shop -f faults/kubernetes/pod-delete/fault.yaml
+# Edit engine.yaml's metadata.namespace and spec.appinfo to target your workload.
+kubectl apply -f faults/kubernetes/pod-delete/engine.yaml
 ```
+
+The sample `engine.yaml` sets `metadata.namespace: default` and leaves the app
+selector empty; it must be configured before applying it to a real workload.
 
 Service accounts and RBAC come from `service-accounts/` — apply
 `argo-access.yaml`, `argowf-chaos-admin.yaml`, and `litmus-admin-rbac.yaml` once per
